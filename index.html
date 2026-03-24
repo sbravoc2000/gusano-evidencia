@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#050d05">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>🐛 El Gusano de la Evidencia · LCM-UPC</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+:root{
+  --g:#00ff41;--g2:#00cc33;--g3:#007a1f;
+  --r:#ff2244;--y:#ffdd00;
+  --cs:24px;/* cell size, overridden by JS */
+}
+html,body{
+  width:100%;height:100%;overflow:hidden;
+  background:#060f06;
+  color:var(--g);
+  font-family:'Press Start 2P',monospace;
+  display:flex;align-items:center;justify-content:center;
+  touch-action:none;
+}
+/* scanlines */
+body::after{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:999;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.07) 2px,rgba(0,0,0,.07) 4px);
+}
+@keyframes crt{0%,100%{opacity:1;}92%{opacity:.84;}98%{opacity:.92;}}
+#wrap{
+  animation:crt 9s infinite;
+  display:flex;flex-direction:column;align-items:center;
+  width:100%;max-width:540px;
+  padding:4px 4px 2px;
+  gap:3px;
+}
+/* ── HUD ── */
+#hud{
+  display:flex;justify-content:space-between;align-items:center;
+  width:100%;font-size:clamp(4px,1.8vw,7px);
+  padding:2px 4px;border-bottom:1px solid var(--g3);
+  flex-wrap:wrap;gap:2px;
+}
+.hud-val{color:#fff;}
+.pbar{width:60px;height:5px;border:1px solid var(--g3);display:inline-block;vertical-align:middle;margin-left:3px;}
+.pfill{height:100%;background:var(--g);transition:width .3s;box-shadow:0 0 4px var(--g);}
+/* ── CANVAS WRAP ── */
+#cw{position:relative;line-height:0;}
+canvas{
+  display:block;
+  border:2px solid var(--g);
+  box-shadow:0 0 16px var(--g),inset 0 0 40px rgba(0,255,65,.03);
+  image-rendering:pixelated;
+  image-rendering:crisp-edges;
+}
+/* ── OVERLAY ── */
+.ov{
+  position:absolute;inset:0;
+  background:rgba(4,10,4,.96);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:10px;padding:16px 12px;z-index:10;
+  border:1px solid var(--g3);overflow-y:auto;
+}
+.ov.hide{display:none!important;}
+.ov-title{
+  font-size:clamp(7px,2.5vw,11px);color:var(--y);
+  text-shadow:0 0 10px var(--y);
+  text-align:center;line-height:2.2;
+}
+.ov-body{
+  font-size:clamp(5px,1.6vw,7px);color:#aaffaa;
+  text-align:center;line-height:2.4;
+  max-width:380px;
+  white-space:pre-line;
+}
+.ov-body b{color:var(--g);}
+.ov-body .bad{color:var(--r);}
+.worm-art{font-size:clamp(12px,4vw,18px);color:var(--g);text-shadow:0 0 10px var(--g);}
+.btn{
+  background:transparent;
+  border:2px solid var(--g);
+  color:var(--g);
+  font-family:'Press Start 2P',monospace;
+  font-size:clamp(5px,1.8vw,8px);
+  padding:9px 16px;cursor:pointer;
+  text-shadow:0 0 6px var(--g);box-shadow:0 0 8px var(--g);
+  transition:all .1s;letter-spacing:1px;
+  -webkit-appearance:none;
+}
+.btn:hover,.btn:active{background:var(--g);color:#040904;box-shadow:0 0 20px var(--g);}
+/* ── STATUS BAR ── */
+#sb{
+  width:100%;font-size:clamp(4px,1.5vw,6px);
+  color:var(--g3);padding:2px 4px;
+  border-top:1px solid var(--g3);
+  display:flex;justify-content:space-between;
+}
+#sb span{color:var(--g);}
+/* ── D-PAD ── */
+#dpad{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  grid-template-rows:repeat(3,1fr);
+  gap:3px;
+  width:min(140px,28vw);
+  height:min(140px,28vw);
+  margin-top:4px;
+}
+.dp{
+  background:rgba(0,255,65,.07);border:1px solid var(--g3);color:var(--g);
+  font-size:clamp(12px,4vw,18px);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  border-radius:3px;touch-action:none;
+  -webkit-user-select:none;user-select:none;
+}
+.dp:active,.dp.pr{background:rgba(0,255,65,.28);box-shadow:0 0 8px var(--g);}
+.dp.em{border:none;background:transparent;}
+/* ── MSG FLASH ── */
+#msg{
+  position:absolute;left:50%;transform:translateX(-50%);top:5px;
+  font-size:clamp(5px,1.8vw,8px);pointer-events:none;
+  text-align:center;white-space:nowrap;transition:opacity .1s;
+  text-shadow:0 0 6px currentColor;
+}
+/* ── LEGEND ── */
+#leg{
+  font-size:clamp(3.5px,1.3vw,5.5px);
+  color:var(--g3);text-align:center;
+  line-height:2.2;
+}
+#leg .gd{color:var(--g);}
+#leg .bd{color:var(--r);}
+/* ── FOOTER ── */
+#foot{font-size:clamp(3px,1.1vw,5px);color:var(--g3);text-align:center;padding-bottom:2px;}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <!-- HUD -->
+  <div id="hud">
+    <span>NIV: <span class="hud-val" id="hLvl">—</span></span>
+    <span>
+      <span id="hProg">0</span>/<span id="hGoal">0</span>
+      <div class="pbar"><div class="pfill" id="hBar" style="width:0%"></div></div>
+    </span>
+    <span>EVI: <span class="hud-val" id="hScore">0</span></span>
+  </div>
+
+  <!-- CANVAS -->
+  <div id="cw">
+    <canvas id="c"></canvas>
+    <div id="msg" style="opacity:0;color:#fff;"></div>
+
+    <!-- INTRO -->
+    <div class="ov" id="ovIntro">
+      <div class="worm-art">~●●●●►</div>
+      <div class="ov-title">WORMANDO
+EL GUSANO DE LA EVIDENCIA</div>
+      <div class="ov-body">Era una noche tormentosa en la biblioteca
+de la universidad. Wormando despertó entre las
+páginas de una tesis rechazada.
+
+Su misión: <b>devorar evidencia científica
+de calidad</b> y llegar a ser... ¡DOCTORANDO!
+
+Pero cuidado: el mundo está lleno de
+<span class="bad">pseudociencia, anécdotas de abuela</span> y
+papers de <span class="bad">revistas predatorias</span>.
+¡Un mordisco y te encogen el CV!</div>
+      <button class="btn" id="btnStart">▶ INICIAR INVESTIGACIÓN</button>
+      <div class="ov-body" style="color:var(--g3);font-size:clamp(4px,1.4vw,6px);">
+Flechas/WASD · D-Pad táctil · Swipe</div>
+    </div>
+
+    <!-- LEVEL INTRO -->
+    <div class="ov hide" id="ovLevel">
+      <div class="ov-title" id="ovLvlTitle"></div>
+      <div class="ov-body" id="ovLvlBody"></div>
+      <div class="ov-body" id="ovLvlGuide" style="color:var(--g3);"></div>
+      <button class="btn" id="btnPlay">▶ JUGAR</button>
+    </div>
+
+    <!-- LEVEL COMPLETE -->
+    <div class="ov hide" id="ovComplete">
+      <div class="worm-art" id="ovCI">✓</div>
+      <div class="ov-title" id="ovCT">¡NIVEL COMPLETADO!</div>
+      <div class="ov-body" id="ovCB"></div>
+      <button class="btn" id="btnNext">▶ SIGUIENTE NIVEL</button>
+    </div>
+
+    <!-- GAME OVER -->
+    <div class="ov hide" id="ovDead">
+      <div class="worm-art" style="color:var(--r);">✕</div>
+      <div class="ov-title" style="color:var(--r);">GAME OVER</div>
+      <div class="ov-body" id="ovDB"></div>
+      <button class="btn" id="btnRetry">↺ REINTENTAR</button>
+    </div>
+
+    <!-- WIN -->
+    <div class="ov hide" id="ovWin">
+      <div class="worm-art" style="color:var(--y);">★</div>
+      <div class="ov-title" style="color:var(--y);">¡WORMANDO
+ES DOCTORANDO!</div>
+      <div class="ov-body">Tras años de ardua investigación,
+Wormando acumuló suficiente evidencia
+para sustentar su tesis doctoral.
+
+Su revisión sistemática fue publicada
+en una revista <b>Q1 de Scopus</b>. 🏆
+
+<b>¡LA CIENCIA TRIUNFÓ!</b></div>
+      <button class="btn" id="btnAgain">↺ JUGAR DE NUEVO</button>
+    </div>
+  </div><!-- /cw -->
+
+  <!-- STATUS BAR -->
+  <div id="sb">
+    <span id="sbL">Usa flechas/WASD o el D-pad para mover a Wormando</span>
+    <span id="sbR"></span>
+  </div>
+
+  <!-- D-PAD -->
+  <div id="dpad">
+    <div class="dp em"></div>
+    <div class="dp" id="dU">▲</div>
+    <div class="dp em"></div>
+    <div class="dp" id="dL">◄</div>
+    <div class="dp em"></div>
+    <div class="dp" id="dR">►</div>
+    <div class="dp em"></div>
+    <div class="dp" id="dD">▼</div>
+    <div class="dp em"></div>
+  </div>
+
+  <div id="leg">
+    <span class="gd">● BUENO: Meta-análisis · ECA · Cochrane · GPC · Paper Q1</span><br>
+    <span class="bd">● MALO: Anécdota · Pseudociencia · WhatsApp MD · Predatoria</span>
+  </div>
+
+  <div id="foot">Profesor Sergio Bravo Cucci · 2025</div>
+</div>
+
+<script>
+// ══════════════════════════════════════════
+//  RESPONSIVE SIZING
+// ══════════════════════════════════════════
+const COLS=20,ROWS=20;
+let CS,CW,CH;
+
+function calcSize(){
+  const vw=window.innerWidth,vh=window.innerHeight;
+  // Available height: subtract hud(~22)+sb(~16)+dpad(~148)+leg(~28)+foot(~14)+gaps(~26) ≈ 254px
+  const overhead=Math.min(254,vh*0.36);
+  const avail=Math.min(vw-12,vh-overhead);
+  CS=Math.max(16,Math.min(28,Math.floor(avail/COLS)));
+  CW=CS*COLS; CH=CS*ROWS;
+  const cv=document.getElementById('c');
+  cv.width=CW;cv.height=CH;
+  // Resize dpad proportionally
+  const dp=document.getElementById('dpad');
+  const dpSz=Math.min(Math.max(110,CS*5.5),160);
+  dp.style.width=dp.style.height=dpSz+'px';
+  dp.querySelectorAll('.dp').forEach(d=>d.style.fontSize=Math.round(dpSz/8)+'px');
+}
+
+// ══════════════════════════════════════════
+//  GAME DATA
+// ══════════════════════════════════════════
+const GOOD=[
+  {e:'📊',n:'Meta-análisis',v:4,c:'#00ff41'},
+  {e:'🔬',n:'ECA',v:3,c:'#44ff66'},
+  {e:'📚',n:'Rev. Cochrane',v:5,c:'#aaff00'},
+  {e:'📋',n:'Guía GPC',v:3,c:'#33dd55'},
+  {e:'🏅',n:'Evidencia Nivel I',v:4,c:'#ffdd00'},
+  {e:'📰',n:'Paper Q1 Scopus',v:3,c:'#00ffcc'},
+];
+const BAD=[
+  {e:'👵',n:'"Mi abuela lo curaba con..."',v:-2,c:'#ff4444'},
+  {e:'🔮',n:'Pseudociencia cuántica',v:-3,c:'#ff22aa'},
+  {e:'📱',n:'WhatsApp Medicine™',v:-2,c:'#ff7700'},
+  {e:'💬',n:'Anécdota clínica suelta',v:-1,c:'#ff8833'},
+  {e:'💩',n:'Revista predatoria',v:-3,c:'#cc2200'},
+  {e:'🧲',n:'Imanes terapéuticos',v:-2,c:'#ff5599'},
+  {e:'🌀',n:'Homeopatía para atletas',v:-3,c:'#ee2266'},
+  {e:'📺',n:'Influencer de la salud',v:-2,c:'#ff6600'},
+];
+
+const LEVELS=[
+  {id:1,name:'Metodología I',sub:'La Pregunta de Investigación',speed:170,goal:6,badRate:0.22,maxF:3,
+   intro:'Wormando empieza su formación.\nAprende a formular preguntas PICO\ny evita las "preguntas de pasillo".\n\nCome evidencia para crecer.\n¡Huye de la pseudociencia!',
+   guide:'Come 6 alimentos buenos para avanzar.',
+   done:'¡Excelente! Wormando ya domina\nla formulación PICO.\nSu asesor está impresionado... un poco.'},
+  {id:2,name:'Epidemiología',sub:'Diseños de Estudio',speed:140,goal:8,badRate:0.33,maxF:4,
+   intro:'Diseños de estudio: ¡elige bien!\nLos ECAs valen más pero son difíciles.\nEl WhatsApp Medicine™ abunda aquí.',
+   guide:'Consume 8 alimentos buenos para avanzar.',
+   done:'¡Wormando entiende los niveles\nde evidencia! El riesgo relativo\nya no le da miedo.'},
+  {id:3,name:'Ética Científica',sub:'Deontología del Investigador',speed:115,goal:10,badRate:0.45,maxF:5,
+   intro:'¡Cuidado con el fraude científico!\nEvitar el plagio es obligatorio.\nLas revistas predatorias abundan.',
+   guide:'Consume 10 alimentos buenos para avanzar.',
+   done:'¡Wormando es un investigador\néticamente impecable!\nEl comité de ética lo aprueba.'},
+  {id:4,name:'Fisioterapia Deportiva',sub:'Evidencia en Alto Rendimiento',speed:90,goal:12,badRate:0.52,maxF:6,
+   intro:'NIVEL FINAL: El deporte está\nLLENO de pseudociencia.\nWormando debe discriminar\ncon rigor metodológico.\n\n¡Suerte, futuro doctorando!',
+   guide:'Consume 12 alimentos buenos para ganar.',
+   done:'¡WORMANDO LO LOGRÓ!\nEs oficialmente DOCTORANDO\nen Salud Pública. 🎓'},
+];
+
+// ══════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════
+let snake,dir,ndir,foods,score,lvIdx,goodEaten,state,rafId,lastT,msgT;
+const cv=document.getElementById('c');
+const ctx=cv.getContext('2d');
+const msgEl=document.getElementById('msg');
+
+function initGame(){
+  snake=[{x:10,y:10},{x:9,y:10},{x:8,y:10}];
+  dir={x:1,y:0};ndir={x:1,y:0};
+  foods=[];score=0;lvIdx=0;goodEaten=0;msgT=0;
+  state='idle';
+}
+function startLevel(){
+  foods=[];goodEaten=0;
+  spawnFoods();updateHUD();
+  state='playing';lastT=null;
+  if(!rafId)rafId=requestAnimationFrame(loop);
+}
+function updateHUD(){
+  const lv=LEVELS[lvIdx];
+  document.getElementById('hLvl').textContent=lv.name;
+  document.getElementById('hScore').textContent=score;
+  document.getElementById('hProg').textContent=goodEaten;
+  document.getElementById('hGoal').textContent=lv.goal;
+  document.getElementById('hBar').style.width=Math.min(100,Math.round(goodEaten/lv.goal*100))+'%';
+  document.getElementById('sbL').textContent=lv.sub;
+  document.getElementById('sbR').textContent=Math.round(1000/lv.speed)+'mov/s';
+}
+function freeCell(c){
+  return!snake.some(s=>s.x===c.x&&s.y===c.y)&&!foods.some(f=>f.x===c.x&&f.y===c.y);
+}
+function randCell(){
+  let c,t=0;
+  do{c={x:Math.floor(Math.random()*COLS),y:Math.floor(Math.random()*ROWS)};t++;}
+  while(!freeCell(c)&&t<300);
+  return c;
+}
+function spawnFoods(){
+  const lv=LEVELS[lvIdx];
+  while(foods.length<lv.maxF){
+    const c=randCell();
+    const good=Math.random()>lv.badRate;
+    const pool=good?GOOD:BAD;
+    const t=pool[Math.floor(Math.random()*pool.length)];
+    foods.push({...c,...t,good});
+  }
+}
+function flash(txt,col,dur=90){
+  msgT=dur;msgEl.textContent=txt;
+  msgEl.style.color=col;msgEl.style.opacity='1';
+  msgEl.style.textShadow=`0 0 8px ${col}`;
+}
+function tickMsg(){
+  if(msgT>0){msgT--;if(msgT<20)msgEl.style.opacity=(msgT/20).toFixed(2);}
+  else msgEl.style.opacity='0';
+}
+
+// ── AUDIO ──────────────────────────────────
+let audioCtx;
+function initAudio(){try{audioCtx=new(window.AudioContext||window.webkitAudioContext)();}catch(e){}}
+function beep(f,d,t='square',v=.1){
+  if(!audioCtx)return;
+  try{const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.connect(g);g.connect(audioCtx.destination);
+    o.type=t;o.frequency.value=f;
+    g.gain.setValueAtTime(v,audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+d);
+    o.start();o.stop(audioCtx.currentTime+d);}catch(e){}}
+function playEat(){beep(880,.08);setTimeout(()=>beep(1100,.06),60);}
+function playBad(){beep(220,.15,'sawtooth',.12);setTimeout(()=>beep(180,.1,'sawtooth',.1),100);}
+function playDie(){beep(220,.2,'sawtooth',.15);setTimeout(()=>beep(160,.3,'sawtooth',.12),150);}
+function playLevel(){[880,1100,1320,1760].forEach((f,i)=>setTimeout(()=>beep(f,.12),i*80));}
+
+// ── UPDATE ─────────────────────────────────
+function update(){
+  if(state!=='playing')return;
+  dir={...ndir};
+  const h={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
+  if(h.x<0||h.x>=COLS||h.y<0||h.y>=ROWS){
+    die('¡Se cayó del borde del paper!\n"La discusión no tiene límites\npero la metodología sí."');return;}
+  if(snake.some(s=>s.x===h.x&&s.y===h.y)){
+    die('¡Se mordió la cola!\n"Circular reasoning detectado.\nEl revisor rechazó el manuscrito."');return;}
+  const fi=foods.findIndex(f=>f.x===h.x&&f.y===h.y);
+  let grow=false;
+  if(fi!==-1){
+    const food=foods[fi];foods.splice(fi,1);
+    if(food.good){
+      score+=food.v;goodEaten++;grow=true;
+      flash(`+${food.v} ${food.n}!`,'#00ff41');playEat();
+    }else{
+      score=Math.max(0,score+food.v);playBad();
+      flash(`${food.v} ${food.n} 🤢`,'#ff4444');
+      if(snake.length>3){snake.pop();snake.pop();}
+      else{die(`¡Demasiada pseudociencia!\n"${food.n}"\nDestruyó la metodología\nde Wormando.`);return;}
+    }
+    spawnFoods();
+    const lv=LEVELS[lvIdx];
+    if(goodEaten>=lv.goal){
+      if(lvIdx>=LEVELS.length-1)win();else levelComplete();return;
+    }
+    updateHUD();
+  }
+  snake.unshift(h);
+  if(!grow)snake.pop();
+}
+function die(r){state='dead';playDie();document.getElementById('ovDB').textContent=r;show('ovDead');}
+function levelComplete(){
+  state='complete';playLevel();
+  const lv=LEVELS[lvIdx];
+  document.getElementById('ovCI').textContent=['✓','★','🏆','🎓'][lvIdx]||'✓';
+  document.getElementById('ovCT').textContent=`✅ NIVEL ${lv.id} COMPLETADO`;
+  document.getElementById('ovCB').textContent=lv.done;
+  show('ovComplete');
+}
+function win(){state='win';playLevel();show('ovWin');}
+
+// ── RENDER ─────────────────────────────────
+function render(){
+  ctx.clearRect(0,0,CW,CH);
+  ctx.fillStyle='#050d05';ctx.fillRect(0,0,CW,CH);
+  // Grid
+  ctx.strokeStyle='rgba(0,255,65,0.055)';ctx.lineWidth=.5;
+  for(let x=0;x<=COLS;x++){ctx.beginPath();ctx.moveTo(x*CS,0);ctx.lineTo(x*CS,CH);ctx.stroke();}
+  for(let y=0;y<=ROWS;y++){ctx.beginPath();ctx.moveTo(0,y*CS);ctx.lineTo(CW,y*CS);ctx.stroke();}
+  // Foods
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  for(const f of foods){
+    const fx=f.x*CS,fy=f.y*CS;
+    ctx.fillStyle=f.good?'rgba(0,255,65,.15)':'rgba(255,30,30,.15)';
+    ctx.fillRect(fx+1,fy+1,CS-2,CS-2);
+    ctx.strokeStyle=f.c;ctx.lineWidth=1.2;
+    ctx.shadowColor=f.c;ctx.shadowBlur=6;
+    ctx.strokeRect(fx+2,fy+2,CS-4,CS-4);
+    ctx.shadowBlur=0;
+    ctx.font=`${Math.round(CS*.7)}px serif`;
+    ctx.fillText(f.e,fx+CS/2,fy+CS/2);
+  }
+  // Snake body
+  for(let i=snake.length-1;i>0;i--){
+    const s=snake[i];
+    const br=Math.round(180-(i/snake.length)*110);
+    ctx.fillStyle=`rgb(0,${br},16)`;
+    ctx.fillRect(s.x*CS+2,s.y*CS+2,CS-4,CS-4);
+    const n=snake[i+1];
+    if(n){
+      if(n.x===s.x){const jy=s.y<n.y?s.y*CS+CS-1:s.y*CS;ctx.fillRect(s.x*CS+3,jy,CS-6,3);}
+      else{const jx=s.x<n.x?s.x*CS+CS-1:s.x*CS;ctx.fillRect(jx,s.y*CS+3,3,CS-6);}
+    }
+  }
+  // Head
+  if(snake.length>0){
+    const h=snake[0];const hx=h.x*CS,hy=h.y*CS;
+    ctx.shadowColor='#00ff41';ctx.shadowBlur=10;
+    ctx.fillStyle='#00ff41';ctx.fillRect(hx+1,hy+1,CS-2,CS-2);
+    ctx.shadowBlur=0;
+    const es=Math.max(2,Math.round(CS*.13));
+    ctx.fillStyle='#040904';
+    if(dir.x===1){ctx.fillRect(hx+CS-8,hy+4,es,es);ctx.fillRect(hx+CS-8,hy+CS-7,es,es);}
+    else if(dir.x===-1){ctx.fillRect(hx+4,hy+4,es,es);ctx.fillRect(hx+4,hy+CS-7,es,es);}
+    else if(dir.y===-1){ctx.fillRect(hx+4,hy+4,es,es);ctx.fillRect(hx+CS-7,hy+4,es,es);}
+    else{ctx.fillRect(hx+4,hy+CS-7,es,es);ctx.fillRect(hx+CS-7,hy+CS-7,es,es);}
+    // Glasses
+    ctx.strokeStyle='#ffdd00';ctx.lineWidth=.8;
+    if(dir.x!==0){
+      const ex=dir.x===1?hx+CS-9:hx+4;
+      ctx.beginPath();ctx.arc(ex+1,hy+5,2,0,Math.PI*2);ctx.stroke();
+      ctx.beginPath();ctx.arc(ex+1,hy+CS-7,2,0,Math.PI*2);ctx.stroke();
+    }else{
+      const ey=dir.y===-1?hy+4:hy+CS-10;
+      ctx.beginPath();ctx.arc(hx+5,ey+1,2,0,Math.PI*2);ctx.stroke();
+      ctx.beginPath();ctx.arc(hx+CS-7,ey+1,2,0,Math.PI*2);ctx.stroke();
+    }
+  }
+}
+
+// ── LOOP ───────────────────────────────────
+function loop(ts){
+  rafId=requestAnimationFrame(loop);
+  if(state!=='playing'){render();tickMsg();return;}
+  if(!lastT)lastT=ts;
+  const dt=ts-lastT;
+  const sp=LEVELS[lvIdx].speed;
+  if(dt>=sp){lastT=ts+(dt-sp);update();}
+  render();tickMsg();
+}
+
+// ══════════════════════════════════════════
+//  UI
+// ══════════════════════════════════════════
+const OVS=['ovIntro','ovLevel','ovComplete','ovDead','ovWin'];
+function show(id){OVS.forEach(i=>document.getElementById(i).classList.add('hide'));document.getElementById(id).classList.remove('hide');}
+function hideAll(){OVS.forEach(i=>document.getElementById(i).classList.add('hide'));}
+
+function showLvlIntro(){
+  const lv=LEVELS[lvIdx];
+  document.getElementById('ovLvlTitle').textContent=`NIVEL ${lv.id}: ${lv.name}`;
+  document.getElementById('ovLvlBody').textContent=lv.intro;
+  document.getElementById('ovLvlGuide').textContent=lv.guide;
+  show('ovLevel');
+}
+
+// ── KEYBOARD ────────────────────────────────
+document.addEventListener('keydown',e=>{
+  if(!audioCtx)initAudio();
+  const m={ArrowUp:{x:0,y:-1},ArrowDown:{x:0,y:1},ArrowLeft:{x:-1,y:0},ArrowRight:{x:1,y:0},
+    w:{x:0,y:-1},s:{x:0,y:1},a:{x:-1,y:0},d:{x:1,y:0}};
+  const d=m[e.key];
+  if(d){if(d.x===-dir.x&&d.y===-dir.y)return;ndir=d;e.preventDefault();}
+});
+
+// ── SWIPE ───────────────────────────────────
+let sx=null,sy=null;
+cv.addEventListener('touchstart',e=>{
+  if(!audioCtx)initAudio();
+  sx=e.touches[0].clientX;sy=e.touches[0].clientY;
+},{passive:true});
+cv.addEventListener('touchend',e=>{
+  if(sx===null)return;
+  const dx=e.changedTouches[0].clientX-sx;
+  const dy=e.changedTouches[0].clientY-sy;
+  sx=sy=null;
+  if(Math.abs(dx)<10&&Math.abs(dy)<10)return;
+  let nd;
+  if(Math.abs(dx)>Math.abs(dy))nd=dx>0?{x:1,y:0}:{x:-1,y:0};
+  else nd=dy>0?{x:0,y:1}:{x:0,y:-1};
+  if(nd.x===-dir.x&&nd.y===-dir.y)return;
+  ndir=nd;
+},{passive:true});
+
+// ── D-PAD ───────────────────────────────────
+function addDp(id,dx,dy){
+  const el=document.getElementById(id);
+  ['touchstart','mousedown'].forEach(ev=>{
+    el.addEventListener(ev,e=>{
+      e.preventDefault();
+      if(!audioCtx)initAudio();
+      if(dx===-dir.x&&dy===-dir.y)return;
+      ndir={x:dx,y:dy};
+      el.classList.add('pr');
+      setTimeout(()=>el.classList.remove('pr'),150);
+    },{passive:false});
+  });
+}
+addDp('dU',0,-1);addDp('dD',0,1);addDp('dL',-1,0);addDp('dR',1,0);
+
+// ── BUTTONS ─────────────────────────────────
+document.getElementById('btnStart').onclick=()=>{
+  if(!audioCtx)initAudio();initGame();showLvlIntro();};
+document.getElementById('btnPlay').onclick=()=>{hideAll();startLevel();};
+document.getElementById('btnNext').onclick=()=>{
+  lvIdx++;goodEaten=0;foods=[];
+  snake=[{x:10,y:10},{x:9,y:10},{x:8,y:10}];
+  dir={x:1,y:0};ndir={x:1,y:0};showLvlIntro();};
+document.getElementById('btnRetry').onclick=()=>{
+  snake=[{x:10,y:10},{x:9,y:10},{x:8,y:10}];
+  dir={x:1,y:0};ndir={x:1,y:0};
+  foods=[];goodEaten=0;score=Math.max(0,score-5);
+  hideAll();startLevel();};
+document.getElementById('btnAgain').onclick=()=>{initGame();showLvlIntro();};
+
+// ── RESIZE ──────────────────────────────────
+window.addEventListener('resize',()=>{calcSize();});
+
+// ── BOOT ────────────────────────────────────
+calcSize();
+initGame();
+rafId=requestAnimationFrame(loop);
+show('ovIntro');
+</script>
+</body>
+</html>
